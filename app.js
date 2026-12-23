@@ -12,7 +12,9 @@
   var PREFISSO = 'jobalert.';
   var CONTESTO_CIFRA = 'job-alert-sito-v1';          // uguale a costruisci.py
   var STATI = ['salvata', 'candidata', 'scartata'];
-  var GRUPPI = ['novita', 'ancora_aperte', 'chiuse'];   // come il motore divide le posizioni: la pagina non li mostra
+  // Come il motore divide le posizioni: la pagina non mostra questi gruppi. «scartate» sono le posizioni che il
+  // motore ha tolto dalla lista perché la persona le ha scartate, o perché sono uguali a una scartata.
+  var GRUPPI = ['novita', 'ancora_aperte', 'chiuse', 'scartate'];
   // Le fasce che la pagina mostra: da quanti giorni è uscito l'annuncio, alla data dell'ultimo giro.
   var FASCE = [['oggi', 'Oggi'], ['settimana', 'Ultima settimana'], ['mese', 'Ultimo mese'], ['altre', 'Altre']];
   var VISTE = { da_vedere: 'Da vedere', salvate: 'Salvate', candidate: 'Candidature', scartate: 'Scartate da te' };
@@ -349,10 +351,25 @@
   }
 
   function cambiaStato(c, voluto) {
+    var era = statoScheda(c);
     var prima = elenco(c.annunci).map(function (a) { return [a.uid, statoAnnuncio(a)]; });
-    var nuovo = statoScheda(c) === voluto ? '' : voluto;
+    var nuovo = era === voluto ? '' : voluto;
     var adesso = new Date().toISOString();
     elenco(c.annunci).forEach(function (a) { S.stati[a.uid] = { s: nuovo, t: adesso }; });
+    // Una scheda può essere scartata perché è la copia (stesso datore, titolo e sede) di una posizione scartata che
+    // non è tra i suoi annunci (il motore ne dà l'identificativo). Per farla tornare in lista si toglie anche
+    // quello scarto: altrimenti il motore la toglierebbe di nuovo al prossimo giro.
+    if (era === 'scartata' && nuovo !== 'scartata') {
+      var suoi = Object.create(null);
+      prima.forEach(function (coppia) { suoi[coppia[0]] = true; });
+      elenco(c.scarto_di).forEach(function (uid) {
+        if (typeof uid !== 'string' || !UID.test(uid) || suoi[uid]) return;
+        var locale = ha(S.stati, uid) ? voceValida(S.stati[uid]) : null;
+        suoi[uid] = true;
+        prima.push([uid, locale ? locale.s : 'scartata']);
+        S.stati[uid] = { s: '', t: adesso };
+      });
+    }
     var salvato = scriviStati();
     disegna();
     scelteCambiate();
@@ -760,8 +777,8 @@
     return typeof r.max === 'number' ? r.max : (typeof r.min === 'number' ? r.min : null);
   }
 
-  /** Le posizioni aperte: novità e ancora aperte insieme. */
-  function aperte(p) { return schedeDi(p, 'novita').concat(schedeDi(p, 'ancora_aperte')); }
+  /** Le posizioni aperte: novità e ancora aperte insieme, più quelle che il motore tiene a parte perché scartate. */
+  function aperte(p) { return schedeDi(p, 'novita').concat(schedeDi(p, 'ancora_aperte'), schedeDi(p, 'scartate')); }
 
   /** Le posizioni chiuse contano solo se la persona le aveva salvate o si era candidata. */
   function conta(p) {
@@ -1123,6 +1140,12 @@
     scheda.appendChild(testa);
 
     scheda.appendChild(el('h2', 'scheda-titolo', testo(c.titolo) || 'Titolo non indicato'));
+    // Tolta dal motore perché uguale a una che la persona ha scartato: lo si dice, con le parole del motore.
+    // Se poi la persona ha scelto qualcosa su questa scheda, vale la sua scelta e il motivo non serve più.
+    var sceltaQui = elenco(c.annunci).some(function (a) { return ha(S.stati, a.uid); });
+    if (stato === 'scartata' && testo(c.scartata_perche) && !sceltaQui) {
+      scheda.appendChild(el('p', 'scheda-scarto', 'Tolta dalla lista: ' + testo(c.scartata_perche) + '. Per riaverla premi «Scartata».'));
+    }
     if (conStipendio(c)) scheda.appendChild(disegnaRal(c));
 
     var dati = el('ul', 'scheda-dati');
