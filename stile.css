@@ -147,6 +147,16 @@ small { font-size: 12px; color: var(--testo-3); display: block; line-height: 1.3
 }
 .bottone-icona:hover { color: var(--testo); border-color: var(--bordo-forte); }
 
+/* la pillola dice se le scelte sono salvate online */
+.pillola {
+  display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 13px 0 11px;
+  border: 1px solid var(--bordo); border-radius: 999px; background: var(--superficie);
+  color: var(--verde); font-size: 13px; font-weight: 600; white-space: nowrap;
+}
+.pillola:hover { border-color: var(--bordo-forte); }
+.pillola[data-stato="salvo"] { color: var(--testo-2); }
+.pillola[data-stato="errore"] { color: var(--ambra); border-color: var(--ambra); }
+
 /* --- bottoni e campi ---------------------------------------------------------------------------- */
 .bottone {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
@@ -276,6 +286,15 @@ small { font-size: 12px; color: var(--testo-3); display: block; line-height: 1.3
 .priorita { flex: none; display: inline-flex; align-items: baseline; gap: 5px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--bordo); font-size: 12px; color: var(--testo-3); white-space: nowrap; }
 .priorita b { font-size: 14px; color: var(--testo); font-variant-numeric: tabular-nums; }
 .scheda-titolo { font-size: 18.5px; font-weight: 700; line-height: 1.3; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.scheda-ral {
+  align-self: flex-start; max-width: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px;
+  padding: 7px 12px; border-radius: var(--raggio-piccolo); background: var(--verde-tenue);
+  font-size: 14px; color: var(--testo); overflow-wrap: anywhere;
+}
+.scheda-ral .icona { align-self: center; width: 16px; height: 16px; color: var(--verde); }
+.scheda-ral b { font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--verde); }
+.scheda-ral .ral-valore { font-weight: 700; font-variant-numeric: tabular-nums; }
+.scheda-ral .ral-euro, .scheda-ral .ral-note { font-size: 13px; color: var(--testo-2); }
 .scheda-dati { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13.5px; color: var(--testo-2); }
 .scheda-dati li { display: inline-flex; align-items: flex-start; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
 .scheda-dati .icona { width: 16px; height: 16px; margin-top: 2px; color: var(--testo-3); }
@@ -355,6 +374,22 @@ small { font-size: 12px; color: var(--testo-3); display: block; line-height: 1.3
 }
 .avviso-breve .bottone-testo { color: #b9c6ff; }
 
+/* --- finestra del salvataggio --------------------------------------------------------------------- */
+.finestra {
+  width: min(460px, calc(100vw - 24px)); padding: 0;
+  border: 1px solid var(--bordo); border-radius: 18px; background: var(--superficie); color: var(--testo);
+  box-shadow: var(--ombra-alta);
+}
+.finestra::backdrop { background: rgba(10, 14, 22, .5); }
+.finestra-corpo { display: flex; flex-direction: column; gap: 12px; padding: 24px; font-size: 14px; }
+.finestra-corpo h2 { font-size: 19px; letter-spacing: -.01em; }
+.finestra-corpo .campo-etichetta { margin: 4px 0 -5px; }
+.finestra-corpo #scelte-link { font-size: 13px; }
+.finestra-corpo #scelte-esito:empty { display: none; }
+.finestra-corpo #scelte-esito { color: var(--verde); font-weight: 600; }
+.finestra-azioni { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.finestra-azioni .spazio { flex: 1; }
+
 /* --- schermo stretto ---------------------------------------------------------------------------- */
 @media (max-width: 900px) {
   .corpo { grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 16px; }
@@ -373,6 +408,9 @@ small { font-size: 12px; color: var(--testo-3); display: block; line-height: 1.3
   .testata-giro { order: 3; width: 100%; margin: 0; font-size: 12.5px; }
   .marchio-nome { font-size: 16px; }
   .profili button { padding: 6px 11px; }
+  .pillola { width: 36px; padding: 0; justify-content: center; }
+  .pillola span { display: none; }
+  .finestra-corpo { padding: 20px 16px; }
   .numero { padding: 12px 13px; }
   .numero-valore { font-size: 25px; }
   .numero-nome { font-size: 13px; line-height: 1.3; }
@@ -381,6 +419,7 @@ small { font-size: 12px; color: var(--testo-3); display: block; line-height: 1.3
   .nota-dispositivo p { flex-basis: calc(100% - 32px); }
   .nota-azioni { width: 100%; }
   .nota-azioni .bottone { flex: 1; }
+  .gruppi { display: grid; grid-template-columns: 1fr 1fr; overflow: visible; }   /* quattro fasce: due per riga, tutte in vista */
   .gruppi button { padding: 8px 9px; font-size: 13.5px; gap: 6px; }
   .scheda { padding: 15px 14px; gap: 11px; }
   .scheda-titolo { font-size: 17px; }

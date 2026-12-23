@@ -3,7 +3,8 @@
  * Regole di sicurezza di questo file:
  *  - il testo di annunci e giudizi è un dato non fidato: entra nella pagina solo con textContent;
  *  - un link si crea solo se l'indirizzo inizia con http:// o https://;
- *  - i dati cifrati si aprono nel browser con WebCrypto (PBKDF2-SHA256 + AES-GCM): la password non esce da qui.
+ *  - i dati cifrati si aprono nel browser con WebCrypto (PBKDF2-SHA256 + AES-GCM): la password non esce da qui;
+ *  - la pagina chiama la rete da un solo punto (chiamaGitHub), solo per il file delle scelte della persona.
  */
 (function () {
   'use strict';
@@ -11,7 +12,9 @@
   var PREFISSO = 'jobalert.';
   var CONTESTO_CIFRA = 'job-alert-sito-v1';          // uguale a costruisci.py
   var STATI = ['salvata', 'candidata', 'scartata'];
-  var GRUPPI = [['novita', 'Novità'], ['ancora_aperte', 'Ancora aperte'], ['chiuse', 'Chiuse']];
+  var GRUPPI = ['novita', 'ancora_aperte', 'chiuse'];   // come il motore divide le posizioni: la pagina non li mostra
+  // Le fasce che la pagina mostra: da quanti giorni è uscito l'annuncio, alla data dell'ultimo giro.
+  var FASCE = [['oggi', 'Oggi'], ['settimana', 'Ultima settimana'], ['mese', 'Ultimo mese'], ['altre', 'Altre']];
   var VISTE = { da_vedere: 'Da vedere', salvate: 'Salvate', candidate: 'Candidature', scartate: 'Scartate da te' };
   var MESI = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
   var LINGUE = { english: 'inglese', italian: 'italiano', french: 'francese', spanish: 'spagnolo', german: 'tedesco',
@@ -20,15 +23,23 @@
     regole: ['scartate dalle regole', 'Scartate dalle regole (lingua, anni di esperienza, sponsorship)'],
     sede: ['con il posto fuori dai paesi del profilo', 'Posto fuori dai paesi del profilo'],
     eta: ['con l\'annuncio aperto da più di 6 mesi', 'Annuncio aperto da più di 6 mesi'],
+    ral: ['con la RAL pubblicata sotto la soglia', 'RAL pubblicata sotto la soglia'],
     claude: ['nascoste da Claude dopo la lettura', 'Nascoste da Claude dopo la lettura']
   };
   var GIORNI_NUOVA = 7;
+  var GIORNI_MESE = 30;
+  var SOGLIE_RAL = [55000, 70000, 85000, 100000];    // le voci «da … €» del filtro RAL: euro lordi all'anno
   var PASSO = 30;                                    // schede disegnate per volta
+  var CONTESTO_CHIAVE = 'job-alert-sito-v1-chiave-scelte';
+  var API_GITHUB = 'https://api.github.com';
+  var UID = /^[0-9a-f]{8,64}$/i;                     // l'identificativo di un annuncio
+  var QUANDO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
+  var CHIAVE = /^[A-Za-z0-9_]{20,255}$/;             // la forma di una chiave di GitHub
 
   var S = {
-    busta: null, dati: null, profilo: '', stati: Object.create(null),
-    vista: 'da_vedere', gruppo: 'novita', scegliGruppo: true,
-    filtri: { paese: '', categoria: '', nuove: false, lette: false, testo: '' },
+    busta: null, dati: null, chiaveSito: null, profilo: '', stati: Object.create(null),
+    vista: 'da_vedere', fascia: 'oggi', scegliFascia: true,
+    filtri: { paese: '', categoria: '', ral: '', nuove: false, lette: false, testo: '' },
     ordine: 'priorita', nascosteAperte: false, quante: PASSO
   };
 
@@ -42,6 +53,15 @@
       else window.localStorage.setItem(PREFISSO + chiave, valore);
       return true;
     } catch (e) { return false; }
+  }
+
+  // Un link «…#collega=CHIAVE» collega questo dispositivo al salvataggio online. La chiave si toglie subito
+  // dall'indirizzo, così non resta nella barra né nella cronologia; si usa dopo che i dati sono aperti.
+  var chiaveArrivata = '';
+  if ((window.location.hash || '').indexOf('#collega=') === 0) {
+    var arrivo = /^#collega=([A-Za-z0-9_]{20,255})$/.exec(window.location.hash);
+    if (arrivo) chiaveArrivata = arrivo[1];
+    try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) { /* resta com'è */ }
   }
 
   // Il tema si applica subito, prima che la pagina sia disegnata.
@@ -129,11 +149,29 @@
     return Math.round((Date.UTC(ora.getFullYear(), ora.getMonth(), ora.getDate()) - allora) / 86400000);
   }
 
-  function uscita(giorni) {
+  /** «Uscita» se l'annuncio dice quando è uscito; altrimenti «Trovata»: i giorni partono da quando il giro l'ha vista.
+   *  Il giro conta i giorni al suo giorno: qui si aggiungono quelli passati da allora, così «oggi» e «ieri» sono
+   *  veri nel giorno in cui si legge la pagina. */
+  function uscita(giorni, senzaData, giro) {
     if (giorni === null || giorni === undefined) return 'Data di uscita non indicata';
-    if (giorni <= 0) return 'Uscita oggi';
-    if (giorni === 1) return 'Uscita ieri';
-    return 'Uscita da ' + numero(giorni) + ' giorni';
+    var verbo = senzaData ? 'Trovata' : 'Uscita';
+    var passati = giro ? giorniDa(giro.data) : null;
+    var g = giorni + (passati !== null && passati > 0 ? passati : 0);
+    if (g <= 0) return verbo + ' oggi';
+    if (g === 1) return verbo + ' ieri';
+    return verbo + ' da ' + numero(g) + ' giorni';
+  }
+
+  function fasciaDi(c) {
+    var g = c.giorni;
+    if (typeof g !== 'number') return 'altre';
+    return g <= 0 ? 'oggi' : (g <= GIORNI_NUOVA ? 'settimana' : (g <= GIORNI_MESE ? 'mese' : 'altre'));
+  }
+  /** Il nome di una fascia. La prima si chiama «Oggi» solo se il giro è di oggi: altrimenti porta il giorno del giro. */
+  function nomeFascia(f, giro) {
+    if (f[0] !== 'oggi') return f[1];
+    var eta = giorniDa(giro.data), m = /^\d{4}-(\d{2})-(\d{2})/.exec(testo(giro.data));
+    return eta === null || eta <= 0 || !m ? f[1] : Number(m[2]) + ' ' + MESI[Number(m[1]) - 1];
   }
 
   // --- avvisi ---------------------------------------------------------------------------------------
@@ -175,13 +213,18 @@
     for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
     return a;
   }
+  function aBase64(bytes) {
+    var s = '';
+    for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return window.btoa(s);
+  }
 
   function derivaChiave(busta, password) {
     var bytes = new TextEncoder().encode(password.normalize('NFC').trim());
     return window.crypto.subtle.importKey('raw', bytes, 'PBKDF2', false, ['deriveKey']).then(function (base) {
       return window.crypto.subtle.deriveKey(
         { name: 'PBKDF2', hash: 'SHA-256', salt: daBase64(busta.kdf.sale), iterations: busta.kdf.giri },
-        base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+        base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);   // encrypt: per custodire la chiave delle scelte
     });
   }
 
@@ -261,7 +304,7 @@
           campo.value = '';
           var poi = vuoleRicordare ? ricordaChiave(busta.kdf.sale, chiave) : dimenticaChiave();
           return poi.then(function (riuscito) {
-            avvia(aperto.dati);
+            avvia(aperto.dati, chiave);
             if (vuoleRicordare && riuscito === false) avvisoBreve('Questo browser non permette di ricordare la chiave.');
           });
         });
@@ -271,7 +314,9 @@
     });
     chiaveRicordata(busta.kdf.sale).then(function (chiave) {
       if (!chiave) { mostraAccesso(); return; }
-      decifra(busta, chiave).then(avvia, function () { dimenticaChiave(); mostraAccesso(); });
+      // una chiave ricordata da una versione vecchia del sito sa solo decifrare: si richiede la password una volta
+      if (elenco(chiave.usages).indexOf('encrypt') < 0) { dimenticaChiave().then(mostraAccesso); return; }
+      decifra(busta, chiave).then(function (dati) { avvia(dati, chiave); }, function () { dimenticaChiave(); mostraAccesso(); });
     });
   }
 
@@ -304,70 +349,399 @@
   }
 
   function cambiaStato(c, voluto) {
-    var prima = elenco(c.annunci).map(function (a) {
-      return [a.uid, ha(S.stati, a.uid) ? S.stati[a.uid] : undefined];
-    });
+    var prima = elenco(c.annunci).map(function (a) { return [a.uid, statoAnnuncio(a)]; });
     var nuovo = statoScheda(c) === voluto ? '' : voluto;
     var adesso = new Date().toISOString();
     elenco(c.annunci).forEach(function (a) { S.stati[a.uid] = { s: nuovo, t: adesso }; });
     var salvato = scriviStati();
     disegna();
+    scelteCambiate();
     if (!salvato) { avvisoBreve('Questo browser non permette di salvare: la scelta vale solo finché la pagina resta aperta.'); return; }
     var frasi = { salvata: 'Salvata. La trovi in «Salvate».', candidata: 'Segnata come candidatura.', scartata: 'Scartata.', '': 'Scelta tolta.' };
     avvisoBreve(frasi[nuovo], function () {
-      prima.forEach(function (coppia) {
-        if (coppia[1] === undefined) delete S.stati[coppia[0]]; else S.stati[coppia[0]] = coppia[1];
-      });
+      // annullare è una scelta nuova, con la sua ora: così vale anche sugli altri dispositivi
+      var poi = new Date().toISOString();
+      prima.forEach(function (coppia) { S.stati[coppia[0]] = { s: coppia[1], t: poi }; });
       scriviStati();
       disegna();
+      scelteCambiate();
     });
   }
 
-  function esporta() {
-    var p = profilo();
-    var stati = {};
-    Object.keys(S.stati).forEach(function (uid) {
-      var v = S.stati[uid];
-      if (v && typeof v.s === 'string') stati[uid] = { stato: v.s, quando: testo(v.t) };
-    });
-    var oggi = new Date().toISOString();
-    var file = { tipo: 'job-alert-stato', versione: 1, profilo: p.id, esportato_il: oggi, stati: stati };
-    var blob = new Blob([JSON.stringify(file, null, 1)], { type: 'application/json' });
-    var a = el('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'job-alert-stato-' + p.id + '-' + oggi.slice(0, 10) + '.json';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
-    avvisoBreve('Esportate ' + plurale(Object.keys(stati).length, 'scelta', 'scelte') + ' di ' + p.nome + '.');
+  // --- scelte salvate online -------------------------------------------------------------------------
+  // Salvate, candidature e scartate si scrivono anche in un file per profilo, dentro un repository privato
+  // di GitHub: così si ritrovano su ogni dispositivo. La chiave di GitHub si dà una volta per dispositivo
+  // (incollata, o con un link #collega=) e resta in questo browser, cifrata con la chiave del sito.
+  // Nel file ci sono solo identificativi, scelta e ora: nessun nome e nessun testo degli annunci.
+  var Sinc = {
+    dove: null,                       // { api, repo }; null se da questo indirizzo non si salva online
+    chiave: '',                       // la chiave di GitHub, in chiaro solo qui in memoria
+    stato: 'spento',                  // spento | avvio | scollegato | attivo | salvo | errore | scaduta
+    sha: Object.create(null),         // per profilo: la versione del file che conosciamo
+    remoto: Object.create(null),      // per profilo: le scelte che sappiamo essere online
+    coda: Object.create(null),        // profili da allineare appena finisce il lavoro in corso
+    inCorso: false, orologio: null, inAttesa: '', riprova: null, tentativi: 0, ultimo: null, allineate: 0
+  };
+
+  /** Dove si salvano le scelte: «utente/sito-scelte» su GitHub, ricavato dall'indirizzo del sito. */
+  function doveSalvare(dati) {
+    var scritto = dati.scelte;
+    if (scritto && typeof scritto === 'object' && typeof scritto.repo === 'string' &&
+        /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(scritto.repo)) {
+      // un indirizzo diverso da GitHub è ammesso solo se è un percorso di questo stesso sito: serve alla prova
+      var api = typeof scritto.api === 'string' && /^(\/[A-Za-z0-9_-]+)+$/.test(scritto.api) ? scritto.api : API_GITHUB;
+      return { api: api, repo: scritto.repo };
+    }
+    var m = /^([A-Za-z0-9-]+)\.github\.io$/.exec(window.location.hostname);
+    var cartella = window.location.pathname.split('/')[1] || '';
+    if (m && /^[A-Za-z0-9_.-]+$/.test(cartella)) return { api: API_GITHUB, repo: m[1] + '/' + cartella + '-scelte' };
+    return null;
   }
 
-  function importa(contenuto) {
-    var file;
-    try { file = JSON.parse(contenuto); } catch (e) { file = null; }
-    if (!file || file.tipo !== 'job-alert-stato' || !file.stati || typeof file.stati !== 'object' || Array.isArray(file.stati)) {
-      avvisoBreve('Questo file non è un\'esportazione di questo sito.');
-      return;
+  /** L'unico punto da cui la pagina chiama la rete: GitHub, per il file delle scelte. */
+  function chiamaGitHub(metodo, percorso, corpo, chiave, veloce) {
+    var opzioni = { method: metodo, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
+                    headers: { 'Accept': 'application/vnd.github+json', 'Authorization': 'Bearer ' + chiave } };
+    if (corpo) {
+      opzioni.body = JSON.stringify(corpo);
+      opzioni.headers['Content-Type'] = 'application/json';
+      if (veloce && opzioni.body.length < 60000) opzioni.keepalive = true;     // parte anche se la pagina si chiude
     }
-    if (file.profilo !== S.profilo) {
-      avvisoBreve('Questo file è di un altro profilo: scegli quel profilo in alto e riprova.');
-      return;
-    }
-    var presi = 0;
-    Object.keys(file.stati).forEach(function (uid) {
-      var v = file.stati[uid];
-      if (!/^[0-9a-f]{8,64}$/i.test(uid) || !v || typeof v !== 'object') return;
-      if (v.stato !== '' && STATI.indexOf(v.stato) < 0) return;
-      var quando = testo(v.quando);
-      var qui = ha(S.stati, uid) ? S.stati[uid] : null;
-      if (qui && testo(qui.t) >= quando) return;            // qui c'è una scelta più recente: resta quella
-      S.stati[uid] = { s: v.stato, t: quando };
-      presi += 1;
+    return window.fetch(Sinc.dove.api + percorso, opzioni).then(function (r) {
+      return r.json().then(function (d) { return { codice: r.status, dati: d }; },
+                           function () { return { codice: r.status, dati: null }; });
     });
+  }
+
+  function custodisciChiave(chiave) {
+    if (!S.chiaveSito) return Promise.resolve(ricorda('chiave-scelte', JSON.stringify({ chiaro: chiave })));
+    var iv = window.crypto.getRandomValues(new Uint8Array(12));
+    return window.crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv: iv, additionalData: new TextEncoder().encode(CONTESTO_CHIAVE) },
+      S.chiaveSito, new TextEncoder().encode(chiave)
+    ).then(function (cifrata) {
+      return ricorda('chiave-scelte', JSON.stringify({ iv: aBase64(iv), testo: aBase64(new Uint8Array(cifrata)) }));
+    }, function () { return false; });
+  }
+
+  function chiaveCustodita() {
+    var o = null;
+    try { o = JSON.parse(memoria('chiave-scelte') || 'null'); } catch (e) { o = null; }
+    var buona = function (c) { return typeof c === 'string' && CHIAVE.test(c) ? c : ''; };
+    if (!o || typeof o !== 'object') return Promise.resolve('');
+    if (!S.chiaveSito) return Promise.resolve(buona(o.chiaro));
+    if (typeof o.iv !== 'string' || typeof o.testo !== 'string') return Promise.resolve('');
+    try {
+      return window.crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: daBase64(o.iv), additionalData: new TextEncoder().encode(CONTESTO_CHIAVE) },
+        S.chiaveSito, daBase64(o.testo)
+      ).then(function (chiaro) { return buona(new TextDecoder().decode(chiaro)); }, function () { return ''; });
+    } catch (e) { return Promise.resolve(''); }
+  }
+
+  function voceValida(v) {
+    if (!v || typeof v !== 'object' || typeof v.s !== 'string' || (v.s !== '' && STATI.indexOf(v.s) < 0)) return null;
+    return { s: v.s, t: typeof v.t === 'string' && QUANDO.test(v.t) ? v.t : '1970-01-01T00:00:00.000Z' };
+  }
+  function statiValidi(o) {
+    var puliti = Object.create(null);
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return puliti;
+    Object.keys(o).forEach(function (uid) {
+      var v = UID.test(uid) ? voceValida(o[uid]) : null;
+      if (v) puliti[uid] = v;
+    });
+    return puliti;
+  }
+
+  /** Unisce le scelte di questo dispositivo con quelle online: per ogni annuncio vince la più recente. */
+  function unisci(qui, la) {
+    var miei = statiValidi(qui), insieme = Object.create(null), quiCambia = false, laCambia = false;
+    Object.keys(la).forEach(function (uid) { insieme[uid] = la[uid]; });
+    Object.keys(miei).forEach(function (uid) {
+      if (!ha(la, uid) || miei[uid].t > la[uid].t) { insieme[uid] = miei[uid]; laCambia = true; }
+    });
+    Object.keys(insieme).forEach(function (uid) {
+      if (!ha(miei, uid) || miei[uid].s !== insieme[uid].s || miei[uid].t !== insieme[uid].t) quiCambia = true;
+    });
+    // una scelta con un identificativo fuori forma resta su questo dispositivo com'è, e non va online
+    var locali = Object.create(null);
+    Object.keys(qui).forEach(function (uid) { if (!ha(miei, uid)) locali[uid] = qui[uid]; });
+    Object.keys(insieme).forEach(function (uid) { locali[uid] = insieme[uid]; });
+    return { online: insieme, qui: locali, quiCambia: quiCambia, laCambia: laCambia };
+  }
+
+  function statiDi(id) { return id === S.profilo ? S.stati : leggiStati(id); }
+  function tieniStati(id, stati) {
+    if (id !== S.profilo) { ricorda('stati.' + id, JSON.stringify(stati)); return; }
+    S.stati = stati;
     scriviStati();
     disegna();
-    avvisoBreve('Importate ' + plurale(presi, 'scelta', 'scelte') + '.');
+  }
+
+  function fileScelte(id, stati) {
+    var ordinati = Object.create(null);
+    Object.keys(stati).sort().forEach(function (uid) { ordinati[uid] = { s: stati[uid].s, t: stati[uid].t }; });
+    return JSON.stringify({ tipo: 'job-alert-scelte', versione: 1, profilo: id, stati: ordinati }, null, 1) + '\n';
+  }
+
+  /** La riga che resta nella storia di GitHub: chi, e quante scelte di ogni tipo. Nessun nome di datore. */
+  function messaggioDi(id, prima, dopo) {
+    var n = { salvata: 0, candidata: 0, scartata: 0, '': 0 };
+    Object.keys(dopo).forEach(function (uid) {
+      var era = ha(prima, uid) ? prima[uid].s : '';
+      if (era !== dopo[uid].s) n[dopo[uid].s] += 1;
+    });
+    var pezzi = [];
+    if (n.salvata) pezzi.push(plurale(n.salvata, 'salvata', 'salvate'));
+    if (n.candidata) pezzi.push(plurale(n.candidata, 'candidatura', 'candidature'));
+    if (n.scartata) pezzi.push(plurale(n.scartata, 'scartata', 'scartate'));
+    if (n['']) pezzi.push(plurale(n[''], 'scelta tolta', 'scelte tolte'));
+    var chi = S.dati.profili.filter(function (p) { return p.id === id; })[0];
+    return (chi ? testo(chi.nome) : id) + ': ' + (pezzi.length ? pezzi.join(', ') : 'scelte allineate');
+  }
+
+  function percorsoScelte(id) { return '/repos/' + Sinc.dove.repo + '/contents/scelte/' + id + '.json'; }
+
+  function leggiOnline(id, chiave) {
+    return chiamaGitHub('GET', percorsoScelte(id), null, chiave).then(function (r) {
+      if (r.codice === 404) { Sinc.sha[id] = ''; Sinc.remoto[id] = Object.create(null); return; }   // ancora nessun file
+      if (r.codice !== 200 || !r.dati || typeof r.dati.content !== 'string') throw r.codice;
+      var file = null;
+      try { file = JSON.parse(new TextDecoder().decode(daBase64(r.dati.content.replace(/\s+/g, '')))); } catch (e) { file = null; }
+      Sinc.sha[id] = testo(r.dati.sha);
+      Sinc.remoto[id] = statiValidi(file && file.stati);
+    });
+  }
+
+  /** Scrive il file. Risponde false se nel frattempo l'ha cambiato un altro dispositivo: va riletto e unito. */
+  function scriviOnline(id, stati, chiave, veloce) {
+    var corpo = { message: messaggioDi(id, Sinc.remoto[id] || Object.create(null), stati),
+                  content: aBase64(new TextEncoder().encode(fileScelte(id, stati))) };
+    if (Sinc.sha[id]) corpo.sha = Sinc.sha[id];
+    return chiamaGitHub('PUT', percorsoScelte(id), corpo, chiave, veloce).then(function (r) {
+      if (r.codice === 409 || r.codice === 422) return false;
+      if ((r.codice !== 200 && r.codice !== 201) || !r.dati || !r.dati.content) throw r.codice;
+      Sinc.sha[id] = testo(r.dati.content.sha);
+      Sinc.remoto[id] = stati;
+      return true;
+    });
+  }
+
+  /** Allinea un profilo: legge il file online (se serve), unisce, e scrive ciò che online manca. */
+  function allinea(id, leggi, veloce) {
+    if (!Sinc.dove || !Sinc.chiave || !/^[A-Za-z0-9_-]{1,60}$/.test(testo(id))) return;
+    if (Sinc.inCorso) { Sinc.coda[id] = !!leggi || Sinc.coda[id] === true; return; }
+    Sinc.inCorso = true;
+    clearTimeout(Sinc.riprova);
+    var chiave = Sinc.chiave, giri = 0;
+    function passo(daLeggere) {
+      giri += 1;
+      var prima = daLeggere || !ha(Sinc.sha, id) ? leggiOnline(id, chiave) : Promise.resolve();
+      return prima.then(function () {
+        var u = unisci(statiDi(id), Sinc.remoto[id]);
+        if (u.quiCambia) tieniStati(id, u.qui);
+        if (!u.laCambia) return null;
+        mostraScelte('salvo');
+        return scriviOnline(id, u.online, chiave, veloce).then(function (scritto) {
+          if (scritto) return null;
+          if (giri >= 4) throw 409;
+          return passo(true);
+        });
+      });
+    }
+    passo(!!leggi).then(function () {
+      Sinc.tentativi = 0;
+      Sinc.ultimo = new Date();
+      Sinc.allineate += 1;
+      finito('attivo');
+    }, function (codice) {
+      delete Sinc.sha[id];                               // alla prossima si rilegge
+      if (codice === 401) { dimenticaCollegamento(); finito('scaduta'); return; }
+      finito('errore');
+      if (Sinc.tentativi < 5) {
+        Sinc.tentativi += 1;
+        Sinc.riprova = setTimeout(function () { allinea(id, true); }, Math.min(120000, 5000 * Math.pow(2, Sinc.tentativi - 1)));
+      }
+    });
+  }
+
+  function finito(stato) {
+    Sinc.inCorso = false;
+    if (stato === 'scaduta') mostraScelte(stato);
+    else if (Sinc.chiave) mostraScelte(stato === 'attivo' && Sinc.orologio ? 'salvo' : stato);
+    var prossimo = Object.keys(Sinc.coda)[0];
+    if (prossimo === undefined || !Sinc.chiave) return;
+    var leggi = Sinc.coda[prossimo];
+    delete Sinc.coda[prossimo];
+    allinea(prossimo, leggi);
+  }
+
+  /** Dopo una scelta: si aspetta un attimo (ne arrivano spesso più di una di fila) e poi si salva online. */
+  function scelteCambiate() {
+    if (!Sinc.dove || !Sinc.chiave) return;
+    if (Sinc.orologio && Sinc.inAttesa !== S.profilo) inviaSubito();
+    clearTimeout(Sinc.orologio);
+    var id = Sinc.inAttesa = S.profilo;
+    Sinc.orologio = setTimeout(function () { Sinc.orologio = null; allinea(id, false); }, 1200);
+    mostraScelte('salvo');
+  }
+  function inviaSubito(veloce) {
+    if (!Sinc.orologio) return;
+    clearTimeout(Sinc.orologio);
+    Sinc.orologio = null;
+    allinea(Sinc.inAttesa, false, veloce);
+  }
+
+  /** Collega questo dispositivo con una chiave di GitHub. Risponde { errore } (vuoto se è andata) e { ricordata }. */
+  function collega(chiave) {
+    chiave = testo(chiave).trim();
+    if (!CHIAVE.test(chiave)) return Promise.resolve({ errore: 'Questa non sembra una chiave di salvataggio: incollala intera, senza spazi.' });
+    return chiamaGitHub('GET', '/repos/' + Sinc.dove.repo, null, chiave).then(function (r) {
+      if (r.codice === 401) return { errore: 'GitHub non riconosce questa chiave: è sbagliata, scaduta o è stata tolta.' };
+      if (r.codice === 403 || r.codice === 404) return { errore: 'Questa chiave non apre il posto dove si salvano le scelte di questo sito.' };
+      if (r.codice !== 200) return { errore: 'GitHub ha risposto con un errore (' + r.codice + '). Riprova tra poco.' };
+      return custodisciChiave(chiave).then(function (ricordata) {
+        dimenticaCollegamento(true);
+        Sinc.chiave = chiave;
+        Sinc.tentativi = 0;
+        mostraScelte('attivo');
+        allinea(S.profilo, true);
+        return { errore: '', ricordata: !!ricordata };
+      });
+    }, function () { return { errore: 'Non riesco a raggiungere GitHub. Controlla la connessione e riprova.' }; });
+  }
+
+  /** Toglie il collegamento da questo dispositivo. Le scelte già fatte restano qui. */
+  function dimenticaCollegamento(tieniChiave) {
+    if (!tieniChiave) ricorda('chiave-scelte', null);
+    Sinc.chiave = '';
+    clearTimeout(Sinc.orologio);
+    clearTimeout(Sinc.riprova);
+    Sinc.orologio = null;
+    Sinc.sha = Object.create(null);
+    Sinc.remoto = Object.create(null);
+    Sinc.coda = Object.create(null);
+  }
+
+  function avviaScelte() {
+    Sinc.dove = doveSalvare(S.dati);
+    if (!Sinc.dove) { mostraScelte('spento'); return; }
+    mostraScelte('avvio');
+    var arrivata = chiaveArrivata;
+    chiaveArrivata = '';
+    chiaveCustodita().then(function (custodita) {
+      if (!arrivata || arrivata === custodita) return custodita;
+      return collega(arrivata).then(function (esito) {
+        avvisoBreve(esito.errore ? 'Il link non ha collegato questo dispositivo. ' + esito.errore
+                                 : 'Dispositivo collegato: da ora le scelte si salvano da sole.');
+        return esito.errore ? custodita : null;          // null: collega() ha già avviato tutto
+      });
+    }).then(function (chiave) {
+      if (chiave === null) return;
+      if (!chiave) { mostraScelte('scollegato'); return; }
+      Sinc.chiave = chiave;
+      mostraScelte('attivo');
+      allinea(S.profilo, true);
+    });
+  }
+
+  function mostraScelte(stato) {
+    Sinc.stato = stato;
+    disegnaScelte();
+  }
+
+  function fraseSalvataggio() {
+    if (Sinc.stato === 'errore') return 'Adesso non riesco a salvare online: riprovo da solo. Intanto le scelte restano su questo dispositivo.';
+    if (Sinc.stato === 'salvo') return 'Sto salvando le ultime scelte.';
+    if (!Sinc.ultimo) return 'Le scelte si salvano da sole.';
+    var ora = '';
+    try { ora = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' }).format(Sinc.ultimo); } catch (e) { ora = ''; }
+    return 'Scelte salvate online' + (ora ? ', ultimo controllo alle ' + ora : '') + '.';
+  }
+
+  /** La pillola in alto (dispositivo collegato) e la riga sotto i numeri (dispositivo non collegato, o guasto). */
+  function disegnaScelte() {
+    if (!S.dati) return;
+    var stato = Sinc.stato, pillola = $('scelte-pillola'), nota = $('nota-scelte'), bottone = $('scelte-collega-apri');
+    document.body.setAttribute('data-scelte', stato);
+    document.body.setAttribute('data-scelte-allineate', String(Sinc.allineate));
+    var collegato = stato === 'attivo' || stato === 'salvo' || stato === 'errore';
+    mostra(pillola, collegato);
+    if (collegato) {
+      $('scelte-pillola-testo').textContent = { attivo: 'Salvato', salvo: 'Salvo…', errore: 'Non salvato' }[stato];
+      pillola.setAttribute('data-stato', stato);
+      pillola.title = fraseSalvataggio();
+      pillola.setAttribute('aria-label', fraseSalvataggio() + ' Apri per collegare un altro dispositivo.');
+    }
+    var testi = {
+      spento: ['Le tue scelte restano in questo browser, su questo dispositivo.', '', ''],
+      scollegato: ['Le tue scelte sono solo su questo dispositivo.',
+                   'Collegalo una volta: da lì in poi salvate, candidature e scartate si salvano da sole e le ritrovi ovunque.', 'Collega'],
+      errore: ['Non riesco a salvare online.', 'Le scelte restano su questo dispositivo e riprovo da solo.', 'Riprova'],
+      scaduta: ['Il collegamento non vale più.', 'La chiave è scaduta o è stata tolta: collega di nuovo questo dispositivo.', 'Collega di nuovo']
+    };
+    var t = ha(testi, stato) ? testi[stato] : null;
+    mostra(nota, !!t && !!profilo().giro);
+    if (!t) return;
+    $('nota-scelte-titolo').textContent = t[0];
+    $('nota-scelte-testo').textContent = t[1];
+    bottone.textContent = t[2];
+    mostra(bottone, !!t[2]);
+  }
+
+  function apriFinestra(modo) {
+    var finestra = $('scelte-finestra');
+    mostra($('scelte-collega'), modo === 'collega');
+    mostra($('scelte-gestisci'), modo === 'gestisci');
+    $('scelte-chiave').value = '';
+    $('scelte-link').value = '';
+    mostra($('scelte-link'), false);
+    mostra($('scelte-errore'), false);
+    $('scelte-esito').textContent = '';
+    $('scelte-quando').textContent = fraseSalvataggio();
+    if (typeof finestra.showModal !== 'function') finestra.setAttribute('open', '');
+    else if (!finestra.open) finestra.showModal();
+    if (modo === 'collega') { try { $('scelte-chiave').focus(); } catch (e) { /* non importa */ } }
+  }
+
+  function chiudiFinestra() {
+    var finestra = $('scelte-finestra');
+    $('scelte-chiave').value = '';
+    $('scelte-link').value = '';
+    if (typeof finestra.close === 'function') { if (finestra.open) finestra.close(); } else finestra.removeAttribute('open');
+  }
+
+  function confermaCollegamento() {
+    var bottone = $('scelte-conferma'), errore = $('scelte-errore');
+    if (bottone.disabled || !$('scelte-chiave').value) return;
+    bottone.disabled = true;
+    bottone.textContent = 'Controllo…';
+    mostra(errore, false);
+    collega($('scelte-chiave').value).then(function (esito) {
+      bottone.disabled = false;
+      bottone.textContent = 'Collega';
+      if (esito.errore) { errore.textContent = esito.errore; mostra(errore, true); return; }
+      chiudiFinestra();
+      avvisoBreve(esito.ricordata ? 'Dispositivo collegato: da ora le scelte si salvano da sole.'
+                                  : 'Collegato, ma questo browser non lo ricorda: vale finché la pagina resta aperta.');
+    });
+  }
+
+  /** Il link che collega un altro dispositivo: l'indirizzo del sito con la chiave dopo il cancelletto. */
+  function copiaLink() {
+    var campo = $('scelte-link'), esito = $('scelte-esito');
+    var link = window.location.origin + window.location.pathname + '#collega=' + Sinc.chiave;
+    campo.value = link;
+    var aMano = function () {
+      mostra(campo, true);
+      campo.focus();
+      campo.select();
+      esito.textContent = 'Copia il link scritto qui sopra e aprilo una volta sull\'altro dispositivo.';
+    };
+    if (!window.navigator.clipboard || !window.navigator.clipboard.writeText) { aMano(); return; }
+    window.navigator.clipboard.writeText(link).then(function () {
+      esito.textContent = 'Link copiato: aprilo una volta sull\'altro dispositivo.';
+    }, aMano);
   }
 
   // --- profilo, viste e filtri ----------------------------------------------------------------------
@@ -377,16 +751,30 @@
   }
   function schedeDi(p, gruppo) { return p.giro ? elenco((p.giro.gruppi || {})[gruppo]) : []; }
   function nuova(c) { return typeof c.giorni === 'number' && c.giorni <= GIORNI_NUOVA; }
+  /** L'annuncio dice quanto paga: un testo, oppure la RAL in euro data dal motore. */
+  function conStipendio(c) { return !!(c.stipendio || c.ral); }
+  /** La RAL che il filtro e l'ordine guardano: il massimo pubblicato, in euro lordi all'anno. Se manca, il minimo. */
+  function ralAlta(c) {
+    var r = c.ral;
+    if (!r || typeof r !== 'object') return null;
+    return typeof r.max === 'number' ? r.max : (typeof r.min === 'number' ? r.min : null);
+  }
 
+  /** Le posizioni aperte: novità e ancora aperte insieme. */
+  function aperte(p) { return schedeDi(p, 'novita').concat(schedeDi(p, 'ancora_aperte')); }
+
+  /** Le posizioni chiuse contano solo se la persona le aveva salvate o si era candidata. */
   function conta(p) {
     var n = { da_vedere: 0, recenti: 0, salvate: 0, candidate: 0, scartate: 0 };
     GRUPPI.forEach(function (g) {
-      schedeDi(p, g[0]).forEach(function (c) {
+      var chiuse = g === 'chiuse';
+      schedeDi(p, g).forEach(function (c) {
         var s = statoScheda(c);
         if (s === 'salvata') n.salvate += 1;
         else if (s === 'candidata') n.candidate += 1;
+        else if (chiuse) return;
         else if (s === 'scartata') n.scartate += 1;
-        else if (g[0] !== 'chiuse') { n.da_vedere += 1; if (nuova(c)) n.recenti += 1; }
+        else { n.da_vedere += 1; if (nuova(c)) n.recenti += 1; }
       });
     });
     return n;
@@ -404,6 +792,10 @@
     var f = S.filtri;
     if (f.paese && elenco(c.paesi).indexOf(f.paese) < 0) return false;
     if (f.categoria && c.categoria !== f.categoria) return false;
+    if (f.ral) {
+      if (!conStipendio(c)) return false;
+      if (f.ral !== 'con') { var alta = ralAlta(c); if (alta === null || alta < Number(f.ral)) return false; }
+    }
     if (f.nuove && !nuova(c)) return false;
     if (f.lette && !c.giudizio) return false;
     if (f.testo) {
@@ -416,45 +808,57 @@
   function ordina(lista) {
     var l = lista.slice();
     var priorita = function (c) { return typeof c.priorita === 'number' ? c.priorita : -1; };
-    if (S.ordine === 'recenti') {
+    if (S.ordine === 'priorita') {            // novità e ancora aperte stanno insieme: si rimettono in fila
+      l.sort(function (a, b) { return priorita(b) - priorita(a); });
+    } else if (S.ordine === 'recenti') {
       var giorni = function (c) { return typeof c.giorni === 'number' ? c.giorni : 1e9; };
       l.sort(function (a, b) { return (giorni(a) - giorni(b)) || (priorita(b) - priorita(a)); });
     } else if (S.ordine === 'compatibilita') {
       var voto = function (c) { return c.giudizio && typeof c.giudizio.compatibilita === 'number' ? c.giudizio.compatibilita : -1; };
       l.sort(function (a, b) { return (voto(b) - voto(a)) || (priorita(b) - priorita(a)); });
+    } else if (S.ordine === 'ral') {          // prima chi pubblica la RAL, dalla più alta; poi le altre per priorità
+      var ral = function (c) { var alta = ralAlta(c); return alta === null ? -1 : alta; };
+      l.sort(function (a, b) { return (ral(b) - ral(a)) || (priorita(b) - priorita(a)); });
     }
-    return l;                                 // 'priorita': l'ordine dei dati, già per priorità
+    return l;
   }
 
   function filtriAttivi() {
     var f = S.filtri;
-    return (f.paese ? 1 : 0) + (f.categoria ? 1 : 0) + (f.nuove ? 1 : 0) + (f.lette ? 1 : 0);
+    return (f.paese ? 1 : 0) + (f.categoria ? 1 : 0) + (f.ral ? 1 : 0) + (f.nuove ? 1 : 0) + (f.lette ? 1 : 0);
   }
 
   function azzeraFiltri() {
-    S.filtri = { paese: '', categoria: '', nuove: false, lette: false, testo: '' };
+    S.filtri = { paese: '', categoria: '', ral: '', nuove: false, lette: false, testo: '' };
     S.ordine = 'priorita';
     $('cerca').value = '';
     $('f-ordine').value = 'priorita';
   }
 
-  /** Dopo un cambio di vista, gruppo o filtro: l'elenco riparte dalle prime schede. */
+  /** Dopo un cambio di vista, fascia o filtro: l'elenco riparte dalle prime schede. */
   function ridisegna() {
     S.quante = PASSO;
     disegna();
   }
+  /** Dopo un cambio di vista o di filtro: se la fascia aperta resta vuota, si passa alla prima che ha schede. */
+  function filtra() {
+    S.scegliFascia = true;
+    ridisegna();
+  }
 
   function cambiaProfilo(id) {
+    inviaSubito();                             // le scelte del profilo che si lascia vanno online subito
     S.profilo = id;
     ricorda('profilo', id);
     S.stati = leggiStati(id);
     S.vista = 'da_vedere';
-    S.gruppo = 'novita';
-    S.scegliGruppo = true;
+    S.fascia = 'oggi';
+    S.scegliFascia = true;
     S.nascosteAperte = false;
     azzeraFiltri();
     disegnaFiltri();
     ridisegna();
+    allinea(id, true);                         // e si prendono quelle fatte altrove per questo profilo
   }
 
   // --- disegno: parti fisse -------------------------------------------------------------------------
@@ -473,11 +877,23 @@
 
   function disegnaFiltri() {
     var p = profilo(), paesi = Object.create(null), categorie = Object.create(null);
-    GRUPPI.forEach(function (g) {
-      schedeDi(p, g[0]).forEach(function (c) {
-        elenco(c.paesi).forEach(function (x) { paesi[x] = true; });
-        categorie[c.categoria] = (categorie[c.categoria] || 0) + 1;
-      });
+    var conRal = 0, sopra = SOGLIE_RAL.map(function () { return 0; });
+    aperte(p).forEach(function (c) {             // i filtri contano le posizioni aperte
+      elenco(c.paesi).forEach(function (x) { paesi[x] = true; });
+      categorie[c.categoria] = (categorie[c.categoria] || 0) + 1;
+      if (!conStipendio(c)) return;
+      conRal += 1;
+      var alta = ralAlta(c);
+      SOGLIE_RAL.forEach(function (soglia, i) { if (alta !== null && alta >= soglia) sopra[i] += 1; });
+    });
+    var ral = $('f-ral');
+    svuota(ral);
+    [['', 'Tutte le posizioni'], ['con', 'Solo con RAL pubblicata (' + numero(conRal) + ')']].concat(
+      SOGLIE_RAL.map(function (soglia, i) { return [String(soglia), 'Da ' + numero(soglia) + ' € (' + numero(sopra[i]) + ')']; })
+    ).forEach(function (voce) {
+      var o = el('option', null, voce[1]);
+      o.value = voce[0];
+      ral.appendChild(o);
     });
     var nomiPaesi = S.dati.paesi || {}, nomiCategorie = S.dati.categorie || {};
 
@@ -488,7 +904,7 @@
       var b = el('button', null, codice ? nomeDi(nomiPaesi, codice) : 'Tutti');
       b.type = 'button';
       b.setAttribute('data-paese', codice);
-      b.addEventListener('click', function () { S.filtri.paese = codice; ridisegna(); });
+      b.addEventListener('click', function () { S.filtri.paese = codice; filtra(); });
       scelte.appendChild(b);
     });
 
@@ -591,13 +1007,16 @@
   function frasePriorita(c) {
     var pezzi = c.pezzi || {};
     if (typeof c.priorita !== 'number') return '';
+    // il motore toglie punti quando l'annuncio pubblica solo un minimo, e quel minimo è sotto la sua soglia
+    var tolti = typeof pezzi.ral === 'number' && pezzi.ral < 0 ?
+      ' Tolti ' + (-pezzi.ral) + ' punti: la RAL pubblicata parte sotto la soglia.' : '';
     if (typeof pezzi.claude === 'number') {
-      return 'Priorità ' + c.priorita + ' su 100: recenza ' + (pezzi.recenza || 0) + ' più il 70% del voto (' + pezzi.claude + ').';
+      return 'Priorità ' + c.priorita + ' su 100: recenza ' + (pezzi.recenza || 0) + ' più il 70% del voto (' + pezzi.claude + ').' + tolti;
     }
     if (typeof pezzi.stima_scontata === 'number') {
-      return 'Priorità ' + c.priorita + ' su 100: recenza ' + (pezzi.recenza || 0) + ' più una stima dalle regole (' + pezzi.stima_scontata + ').';
+      return 'Priorità ' + c.priorita + ' su 100: recenza ' + (pezzi.recenza || 0) + ' più una stima dalle regole (' + pezzi.stima_scontata + ').' + tolti;
     }
-    return 'Priorità ' + c.priorita + ' su 100.';
+    return 'Priorità ' + c.priorita + ' su 100.' + tolti;
   }
 
   function disegnaGiudizio(c) {
@@ -668,7 +1087,20 @@
     return avvisi.firstChild ? avvisi : null;
   }
 
-  function disegnaScheda(c, gruppo, giro) {
+  /** Il riquadro dello stipendio: sta da solo sotto il titolo, così si vede subito se l'annuncio lo pubblica. */
+  function disegnaRal(c) {
+    var r = c.ral && typeof c.ral === 'object' ? c.ral : null;
+    var riquadro = el('p', 'scheda-ral');
+    riquadro.appendChild(icona('stipendio'));
+    riquadro.appendChild(el('b', null, r ? 'RAL' : 'Stipendio'));     // «RAL» solo se è un lordo all'anno
+    var pubblicato = testo(c.stipendio), inEuro = r ? testo(r.testo) : '';
+    if (pubblicato) riquadro.appendChild(el('span', 'ral-valore', pubblicato));
+    if (inEuro) riquadro.appendChild(el('span', pubblicato ? 'ral-euro' : 'ral-valore', inEuro));
+    if (c.stipendio_note) riquadro.appendChild(el('span', 'ral-note', testo(c.stipendio_note)));
+    return riquadro;
+  }
+
+  function disegnaScheda(c, giro) {
     var stato = statoScheda(c);
     var scheda = el('article', 'scheda');
     scheda.setAttribute('data-id', testo(c.id));
@@ -678,7 +1110,7 @@
     datore.appendChild(el('span', 'datore', testo(c.datore) || 'Datore non indicato'));
     datore.appendChild(el('span', 'etichetta', nomeDi(S.dati.categorie, c.categoria)));
     if (c.riaperta) datore.appendChild(el('span', 'etichetta ambra', 'Riaperta'));
-    if (gruppo === 'chiuse') datore.appendChild(el('span', 'etichetta chiusa', c.chiusa_il ? 'Chiusa il ' + dataBreve(c.chiusa_il) : 'Chiusa'));
+    if (c._chiusa) datore.appendChild(el('span', 'etichetta chiusa', c.chiusa_il ? 'Chiusa il ' + dataBreve(c.chiusa_il) : 'Chiusa'));
     if (stato) datore.appendChild(el('span', 'etichetta stato-' + stato, { salvata: 'Salvata', candidata: 'Candidatura', scartata: 'Scartata' }[stato]));
     testa.appendChild(datore);
     if (typeof c.priorita === 'number') {
@@ -691,11 +1123,11 @@
     scheda.appendChild(testa);
 
     scheda.appendChild(el('h2', 'scheda-titolo', testo(c.titolo) || 'Titolo non indicato'));
+    if (conStipendio(c)) scheda.appendChild(disegnaRal(c));
 
     var dati = el('ul', 'scheda-dati');
     riga(dati, 'luogo', disegnaSedi(c));
-    riga(dati, 'calendario', uscita(c.giorni), nuova(c) ? 'fresca' : null);
-    if (c.stipendio) riga(dati, 'stipendio', testo(c.stipendio));
+    riga(dati, 'calendario', uscita(c.giorni, !testo(c.pubblicata_il), giro), nuova(c) ? 'fresca' : null);
     if (typeof c.anni === 'number') riga(dati, 'esperienza', c.anni === 1 ? '1 anno di esperienza chiesto' : c.anni + ' anni di esperienza chiesti');
     var lingue = elenco(c.lingue);
     if (lingue.length) riga(dati, 'lingua', 'Lingue chieste: ' + lingue.map(function (l) { return nomeDi(LINGUE, l); }).join(', '));
@@ -778,8 +1210,7 @@
       vedi.id = 'scartate-apri';
       vedi.addEventListener('click', function () {
         S.vista = S.vista === 'scartate' ? 'da_vedere' : 'scartate';
-        S.scegliGruppo = true;
-        ridisegna();
+        filtra();
         $('gruppi').scrollIntoView({ block: 'start' });
       });
       rigaTesto.appendChild(vedi);
@@ -818,7 +1249,7 @@
     mostra($('senza-giro'), !giro);
     mostra($('corpo'), !!giro);
     document.querySelector('.numeri').hidden = !giro;
-    document.querySelector('.nota-dispositivo').hidden = !giro;
+    disegnaScelte();
     if (!giro) {
       $('senza-giro-titolo').textContent = 'Nessun giro ancora per ' + p.nome;
       document.body.setAttribute('data-schede', '0');
@@ -835,33 +1266,37 @@
       b.setAttribute('aria-pressed', String(b.getAttribute('data-vista') === attiva));
     });
 
-    var perGruppo = {};
-    GRUPPI.forEach(function (g) {
-      perGruppo[g[0]] = schedeDi(p, g[0]).filter(function (c) { return nellaVista(c) && passaFiltri(c); });
-    });
-    if (S.scegliGruppo && !perGruppo[S.gruppo].length) {
-      var pieni = GRUPPI.filter(function (g) { return perGruppo[g[0]].length; });
-      if (pieni.length) S.gruppo = pieni[0][0];
+    // Le schede si dividono per data di uscita, non per i gruppi del motore. Dentro «Salvate» e «Candidature»
+    // ci sono anche le posizioni chiuse: una posizione segnata non sparisce il giorno in cui l'annuncio viene tolto.
+    var tutte = aperte(p);
+    if (S.vista === 'salvate' || S.vista === 'candidate') tutte = tutte.concat(schedeDi(p, 'chiuse'));
+    var perFascia = {};
+    FASCE.forEach(function (f) { perFascia[f[0]] = []; });
+    tutte.forEach(function (c) { if (nellaVista(c) && passaFiltri(c)) perFascia[fasciaDi(c)].push(c); });
+    if (S.scegliFascia && !perFascia[S.fascia].length) {
+      var piene = FASCE.filter(function (f) { return perFascia[f[0]].length; });
+      if (piene.length) S.fascia = piene[0][0];
     }
-    S.scegliGruppo = false;
+    S.scegliFascia = false;
 
     var barra = $('gruppi');
     svuota(barra);
-    GRUPPI.forEach(function (g) {
+    FASCE.forEach(function (f) {
       var b = el('button');
       b.type = 'button';
       b.setAttribute('role', 'tab');
-      b.setAttribute('data-gruppo', g[0]);
-      b.setAttribute('aria-selected', String(g[0] === S.gruppo));
-      b.appendChild(el('span', null, g[1]));
-      b.appendChild(el('span', 'conta', numero(perGruppo[g[0]].length)));
-      b.addEventListener('click', function () { S.gruppo = g[0]; ridisegna(); });
+      b.setAttribute('data-gruppo', f[0]);
+      b.setAttribute('aria-selected', String(f[0] === S.fascia));
+      b.appendChild(el('span', null, nomeFascia(f, giro)));
+      b.appendChild(el('span', 'conta', numero(perFascia[f[0]].length)));
+      b.addEventListener('click', function () { S.fascia = f[0]; ridisegna(); });
       barra.appendChild(b);
     });
 
-    var schede = ordina(perGruppo[S.gruppo]);
+    var schede = ordina(perFascia[S.fascia]);
     var annunci = schede.reduce(function (s, c) { return s + elenco(c.annunci).length; }, 0);
-    var ordini = { priorita: 'in ordine di priorità', recenti: 'dalla più recente', compatibilita: 'dal voto di compatibilità più alto' };
+    var ordini = { priorita: 'in ordine di priorità', recenti: 'dalla più recente', compatibilita: 'dal voto di compatibilità più alto',
+                   ral: 'dalla RAL più alta' };
     var disegnate = schede.slice(0, S.quante);
     $('elenco-riga').textContent = VISTE[S.vista] + ': ' + plurale(schede.length, 'scheda', 'schede') + ', ' +
       plurale(annunci, 'annuncio', 'annunci') + ', ' + ordini[S.ordine] + '.' +
@@ -870,7 +1305,7 @@
     document.body.setAttribute('data-annunci', String(annunci));
 
     var contenitore = $('schede'), pezzo = document.createDocumentFragment();
-    disegnate.forEach(function (c) { pezzo.appendChild(disegnaScheda(c, S.gruppo, giro)); });
+    disegnate.forEach(function (c) { pezzo.appendChild(disegnaScheda(c, giro)); });
     svuota(contenitore);
     contenitore.appendChild(pezzo);
     var restano = schede.length - disegnate.length;
@@ -883,11 +1318,11 @@
     mostra($('elenco-vuoto'), vuoto);
     if (vuoto) {
       var conFiltri = filtriAttivi() > 0 || !!S.filtri.testo;
-      var nomeGruppo = GRUPPI.filter(function (g) { return g[0] === S.gruppo; })[0][1].toLowerCase();
+      var nomeQui = nomeFascia(FASCE.filter(function (f) { return f[0] === S.fascia; })[0], giro);
       $('elenco-vuoto-titolo').textContent = conFiltri ? 'Nessuna posizione con questi filtri' :
-        (S.vista === 'da_vedere' ? 'Niente da vedere in «' + nomeGruppo + '»' : 'Nessuna posizione in «' + VISTE[S.vista] + '»');
+        (S.vista === 'da_vedere' ? 'Niente da vedere in «' + nomeQui + '»' : 'Nessuna posizione in «' + VISTE[S.vista] + '»');
       $('elenco-vuoto-testo').textContent = conFiltri ? 'Prova a togliere un filtro o a cambiare la parola cercata.' :
-        (S.vista === 'da_vedere' ? 'In questo gruppo non ci sono posizioni ancora da valutare.' :
+        (S.vista === 'da_vedere' ? 'Qui non ci sono posizioni ancora da valutare. Guarda le altre date.' :
           'Le posizioni che segni con i pulsanti delle schede compaiono qui.');
       mostra($('elenco-vuoto-azzera'), conFiltri);
     }
@@ -896,6 +1331,7 @@
       b.setAttribute('aria-pressed', String(b.getAttribute('data-paese') === S.filtri.paese));
     });
     $('f-categoria').value = S.filtri.categoria;
+    $('f-ral').value = S.filtri.ral;
     $('f-nuove').checked = S.filtri.nuove;
     $('f-lette').checked = S.filtri.lette;
     var attivi = filtriAttivi();
@@ -909,10 +1345,11 @@
   function preparaRicerca(dati) {
     dati.profili.forEach(function (p) {
       GRUPPI.forEach(function (g) {
-        schedeDi(p, g[0]).forEach(function (c) {
+        schedeDi(p, g).forEach(function (c) {
           var giudizio = c.giudizio || {};
+          c._chiusa = g === 'chiuse';
           c._cerca = piatto([c.datore, c.titolo, elenco(c.sedi).map(function (s) { return s.testo; }).join(' '),
-                             nomeDi(dati.categorie, c.categoria), c.stipendio, giudizio.motivo_it,
+                             nomeDi(dati.categorie, c.categoria), c.stipendio, c.stipendio_note, giudizio.motivo_it,
                              elenco(giudizio.a_favore).join(' '), elenco(giudizio.contro).join(' ')].map(testo).join(' '));
         });
       });
@@ -925,46 +1362,58 @@
         var vista = b.getAttribute('data-vista');
         S.vista = vista === 'recenti' ? 'da_vedere' : vista;
         S.filtri.nuove = vista === 'recenti';
-        S.scegliGruppo = true;
-        ridisegna();
+        filtra();
       });
     });
     var attesa = null;
     $('cerca').addEventListener('input', function () {
       clearTimeout(attesa);
-      attesa = setTimeout(function () { S.filtri.testo = piatto($('cerca').value).trim(); ridisegna(); }, 140);
+      attesa = setTimeout(function () { S.filtri.testo = piatto($('cerca').value).trim(); filtra(); }, 140);
     });
-    $('f-categoria').addEventListener('change', function () { S.filtri.categoria = $('f-categoria').value; ridisegna(); });
-    $('f-nuove').addEventListener('change', function () { S.filtri.nuove = $('f-nuove').checked; ridisegna(); });
-    $('f-lette').addEventListener('change', function () { S.filtri.lette = $('f-lette').checked; ridisegna(); });
+    $('f-categoria').addEventListener('change', function () { S.filtri.categoria = $('f-categoria').value; filtra(); });
+    $('f-ral').addEventListener('change', function () { S.filtri.ral = $('f-ral').value; filtra(); });
+    $('f-nuove').addEventListener('change', function () { S.filtri.nuove = $('f-nuove').checked; filtra(); });
+    $('f-lette').addEventListener('change', function () { S.filtri.lette = $('f-lette').checked; filtra(); });
     $('f-ordine').addEventListener('change', function () { S.ordine = $('f-ordine').value; ridisegna(); });
-    $('azzera').addEventListener('click', function () { azzeraFiltri(); ridisegna(); });
-    $('elenco-vuoto-azzera').addEventListener('click', function () { azzeraFiltri(); ridisegna(); });
+    $('azzera').addEventListener('click', function () { azzeraFiltri(); filtra(); });
+    $('elenco-vuoto-azzera').addEventListener('click', function () { azzeraFiltri(); filtra(); });
     $('altre-bottone').addEventListener('click', function () { S.quante += PASSO; disegna(); });
     $('apri-filtri').addEventListener('click', function () {
       var aperti = $('filtri').classList.toggle('aperti');
       $('apri-filtri').setAttribute('aria-expanded', String(aperti));
     });
-    $('esporta').addEventListener('click', esporta);
-    $('importa').addEventListener('click', function () { $('importa-file').click(); });
-    $('importa-file').addEventListener('change', function () {
-      var file = $('importa-file').files[0];
-      if (!file) return;
-      var lettore = new FileReader();
-      lettore.onload = function () { importa(String(lettore.result || '')); };
-      lettore.onerror = function () { avvisoBreve('Il file non si legge.'); };
-      lettore.readAsText(file);
-      $('importa-file').value = '';
+    $('scelte-collega-apri').addEventListener('click', function () {
+      if (Sinc.stato === 'errore') allinea(S.profilo, true); else apriFinestra('collega');
     });
+    $('scelte-pillola').addEventListener('click', function () { apriFinestra('gestisci'); });
+    $('scelte-annulla').addEventListener('click', chiudiFinestra);
+    $('scelte-chiudi').addEventListener('click', chiudiFinestra);
+    $('scelte-conferma').addEventListener('click', confermaCollegamento);
+    $('scelte-chiave').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); confermaCollegamento(); } });
+    $('scelte-copia').addEventListener('click', copiaLink);
+    $('scelte-scollega').addEventListener('click', function () {
+      dimenticaCollegamento();
+      mostraScelte('scollegato');
+      chiudiFinestra();
+      avvisoBreve('Dispositivo scollegato. Le scelte già fatte restano qui, ma non si salvano più online.');
+    });
+    $('scelte-finestra').addEventListener('close', function () { $('scelte-chiave').value = ''; $('scelte-link').value = ''; });
+    // Quando si lascia la pagina le scelte in attesa partono subito; quando ci si torna si prendono quelle fatte altrove.
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') { inviaSubito(true); return; }
+      if (Sinc.chiave && (!Sinc.ultimo || Date.now() - Sinc.ultimo.getTime() > 30000)) allinea(S.profilo, true);
+    });
+    window.addEventListener('online', function () { if (Sinc.chiave) allinea(S.profilo, true); });
   }
 
   var comandiCollegati = false;
-  function avvia(dati) {
+  function avvia(dati, chiave) {
     if (!dati || !Array.isArray(dati.profili) || !dati.profili.length) {
       mostraAvviso('Dati non validi', 'Il file dei dati non ha il formato atteso: il sito va ricostruito.');
       return;
     }
     S.dati = dati;
+    S.chiaveSito = chiave || null;
     preparaRicerca(dati);
     if (!comandiCollegati) { collegaComandi(); comandiCollegati = true; }
     var voluto = memoria('profilo');
@@ -976,6 +1425,7 @@
     S.profilo = id;
     disegnaProfili();
     cambiaProfilo(id);
+    avviaScelte();
     document.body.setAttribute('data-stato', 'pronto');
   }
 

@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
 <title>Job Alert</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233b5bdb'/%3E%3Cpath d='M9 21a9 9 0 0 1 14 0M12.5 17.5a5 5 0 0 1 7 0' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='22' r='2' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="stile.css?v=9b134f1792">
-<script src="dati.js?v=3e2cae6a27"></script>
-<script src="app.js?v=6e43abbf8b"></script>
+<link rel="stylesheet" href="stile.css?v=fd9a8f0053">
+<script src="dati.js?v=60537548c6"></script>
+<script src="app.js?v=22dc825a80"></script>
 </head>
 <body data-stato="avvio">
 
@@ -35,8 +35,7 @@
   <symbol id="i-scudo" viewBox="0 0 24 24"><path d="M12 3.5l7.5 2.8v5.5c0 4.3-3.1 7.7-7.5 8.7-4.4-1-7.5-4.4-7.5-8.7V6.3z"/><path d="M9 12l2.2 2.2L15 10.3"/></symbol>
   <symbol id="i-piu" viewBox="0 0 24 24"><path d="M5.5 12.5l4.2 4.2L18.5 7.5"/></symbol>
   <symbol id="i-meno" viewBox="0 0 24 24"><path d="M6.5 12h11"/></symbol>
-  <symbol id="i-esporta" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/></symbol>
-  <symbol id="i-importa" viewBox="0 0 24 24"><path d="M12 20V9M7.5 13.5L12 9l4.5 4.5M5 4h14"/></symbol>
+  <symbol id="i-nuvola" viewBox="0 0 24 24"><path d="M7.5 18.5h9a4.5 4.5 0 0 0 .9-8.9 6 6 0 0 0-11.6 1.5A3.8 3.8 0 0 0 7.5 18.5z"/><path d="M9.4 13.4l1.9 1.9 3.4-3.7"/></symbol>
   <symbol id="i-freccia" viewBox="0 0 24 24"><path d="M6.5 9.5L12 15l5.5-5.5"/></symbol>
   <symbol id="i-claude" viewBox="0 0 24 24"><path d="M12 3.5l2 6.5 6.5 2-6.5 2-2 6.5-2-6.5-6.5-2 6.5-2z"/></symbol>
   <symbol id="i-vuoto" viewBox="0 0 24 24"><path d="M4 13.5l2.5-7.5h11l2.5 7.5v5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM4 13.5h4.5l1 2.5h5l1-2.5H20"/></symbol>
@@ -55,6 +54,9 @@
     </p>
     <div class="testata-azioni">
       <div class="profili" id="profili" role="group" aria-label="Profilo" hidden></div>
+      <button type="button" class="pillola" id="scelte-pillola" hidden>
+        <svg class="icona" aria-hidden="true"><use href="#i-nuvola"/></svg><span id="scelte-pillola-testo">Salvato</span>
+      </button>
       <button type="button" class="bottone-icona" id="tema" aria-label="Passa dal tema chiaro al tema scuro" title="Tema chiaro o scuro">
         <svg class="icona" aria-hidden="true"><use href="#i-tema"/></svg>
       </button>
@@ -100,7 +102,7 @@
       </button>
       <button type="button" class="numero" data-vista="recenti" id="n-recenti">
         <span class="numero-valore" data-numero="recenti">0</span>
-        <span class="numero-nome">Uscite negli ultimi 7 giorni</span>
+        <span class="numero-nome">Nuove negli ultimi 7 giorni</span>
         <span class="numero-nota">tra quelle da vedere</span>
       </button>
       <button type="button" class="numero" data-vista="salvate" id="n-salvate">
@@ -115,13 +117,11 @@
       </button>
     </section>
 
-    <section class="nota-dispositivo" aria-label="Dove restano le tue scelte">
+    <section class="nota-dispositivo" id="nota-scelte" aria-label="Dove restano le tue scelte" aria-live="polite" hidden>
       <svg class="icona" aria-hidden="true"><use href="#i-info"/></svg>
-      <p><strong>Salvate, candidature e scartate restano in questo browser, su questo dispositivo.</strong> Non passano da un dispositivo all'altro: per portarle altrove usa Esporta qui e Importa là.</p>
+      <p><strong id="nota-scelte-titolo"></strong> <span id="nota-scelte-testo"></span></p>
       <div class="nota-azioni">
-        <button type="button" class="bottone" id="esporta"><svg class="icona" aria-hidden="true"><use href="#i-esporta"/></svg><span>Esporta</span></button>
-        <button type="button" class="bottone" id="importa"><svg class="icona" aria-hidden="true"><use href="#i-importa"/></svg><span>Importa</span></button>
-        <input type="file" id="importa-file" accept="application/json,.json" hidden>
+        <button type="button" class="bottone primario" id="scelte-collega-apri" hidden>Collega</button>
       </div>
     </section>
 
@@ -149,11 +149,16 @@
             <div class="scelte" id="f-paese" role="group" aria-label="Paese"></div>
           </fieldset>
           <div class="gruppo-filtri">
+            <label class="filtro-nome" for="f-ral">RAL pubblicata</label>
+            <div class="tendina"><select id="f-ral"></select><svg class="icona" aria-hidden="true"><use href="#i-freccia"/></svg></div>
+            <p class="piccolo tenue">Conta il massimo pubblicato, lordo all'anno. Sterline e altre valute sono portate in euro con un cambio fisso.</p>
+          </div>
+          <div class="gruppo-filtri">
             <label class="filtro-nome" for="f-categoria">Categoria del datore</label>
             <div class="tendina"><select id="f-categoria"></select><svg class="icona" aria-hidden="true"><use href="#i-freccia"/></svg></div>
           </div>
           <div class="gruppo-filtri">
-            <label class="interruttore"><input type="checkbox" id="f-nuove"><span class="levetta" aria-hidden="true"></span><span>Solo nuove <small>uscite da 7 giorni o meno</small></span></label>
+            <label class="interruttore"><input type="checkbox" id="f-nuove"><span class="levetta" aria-hidden="true"></span><span>Solo nuove <small>da 7 giorni o meno</small></span></label>
             <label class="interruttore"><input type="checkbox" id="f-lette"><span class="levetta" aria-hidden="true"></span><span>Solo lette da Claude <small>con voto di compatibilità</small></span></label>
           </div>
           <div class="gruppo-filtri">
@@ -162,6 +167,7 @@
               <option value="priorita">Priorità</option>
               <option value="recenti">Più recenti</option>
               <option value="compatibilita">Compatibilità con il CV</option>
+              <option value="ral">RAL più alta</option>
             </select><svg class="icona" aria-hidden="true"><use href="#i-freccia"/></svg></div>
           </div>
           <button type="button" class="bottone-testo" id="azzera">Azzera i filtri</button>
@@ -169,7 +175,7 @@
       </aside>
 
       <section class="elenco" aria-label="Posizioni">
-        <div class="gruppi" id="gruppi" role="tablist" aria-label="Gruppo"></div>
+        <div class="gruppi" id="gruppi" role="tablist" aria-label="Da quanto è uscito l'annuncio"></div>
         <p class="elenco-riga" id="elenco-riga" aria-live="polite"></p>
         <div class="schede" id="schede"></div>
         <div class="altre" id="altre" hidden><button type="button" class="bottone" id="altre-bottone"></button></div>
@@ -192,9 +198,37 @@
 <footer class="piede">
   <div class="contenitore">
     <p id="piede-giro" class="piccolo tenue"></p>
-    <p class="piccolo tenue">Priorità da 0 a 100. Per le posizioni lette da Claude: recenza fino a 30 punti, più il 70% del voto di compatibilità con il CV. Per le altre: una stima dalle regole, senza AI. I giorni sono contati alla data dell'ultimo giro.</p>
+    <p class="piccolo tenue">Priorità da 0 a 100. Per le posizioni lette da Claude: recenza fino a 30 punti, più il 70% del voto di compatibilità con il CV. Per le altre: una stima dalle regole, senza AI. Le quattro fasce (oggi, ultima settimana, ultimo mese, altre) sono contate al giorno dell'ultimo giro: se il giro non è di oggi, la prima fascia porta la sua data. Sulle schede i giorni sono contati a oggi. «Trovata» vuol dire che l'annuncio non dice quando è uscito: i giorni partono da quando il giro l'ha visto la prima volta.</p>
   </div>
 </footer>
+
+<dialog class="finestra" id="scelte-finestra" aria-label="Salvataggio delle scelte">
+  <div class="finestra-corpo" id="scelte-collega">
+    <h2>Collega questo dispositivo</h2>
+    <p class="tenue">Incolla la chiave di salvataggio. Da quel momento salvate, candidature e scartate si salvano da sole e le ritrovi su ogni dispositivo collegato.</p>
+    <label class="campo-etichetta" for="scelte-chiave">Chiave di salvataggio</label>
+    <input class="campo" id="scelte-chiave" type="password" autocomplete="off" autocapitalize="none" spellcheck="false">
+    <p class="errore" id="scelte-errore" role="alert" hidden></p>
+    <p class="piccolo tenue">La chiave resta in questo browser, cifrata. Se hai già un dispositivo collegato è più semplice: lì premi «Salvato» in alto, copia il link e aprilo qui.</p>
+    <div class="finestra-azioni">
+      <button type="button" class="bottone" id="scelte-annulla">Annulla</button>
+      <button type="button" class="bottone primario" id="scelte-conferma">Collega</button>
+    </div>
+  </div>
+  <div class="finestra-corpo" id="scelte-gestisci" hidden>
+    <h2>Salvataggio automatico</h2>
+    <p id="scelte-quando"></p>
+    <p class="tenue">Per collegare un altro dispositivo copia il link e aprilo lì, una volta sola. Trattalo come una password: chi ha il link può cambiare le scelte.</p>
+    <input class="campo" id="scelte-link" type="text" readonly aria-label="Link per collegare un altro dispositivo" hidden>
+    <p class="piccolo" id="scelte-esito" role="status"></p>
+    <div class="finestra-azioni">
+      <button type="button" class="bottone-testo" id="scelte-scollega">Scollega questo dispositivo</button>
+      <span class="spazio"></span>
+      <button type="button" class="bottone" id="scelte-copia">Copia il link</button>
+      <button type="button" class="bottone primario" id="scelte-chiudi">Chiudi</button>
+    </div>
+  </div>
+</dialog>
 
 <div class="avviso-breve" id="avviso-breve" role="status" aria-live="polite" hidden>
   <span id="avviso-breve-testo"></span>
