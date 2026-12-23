@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>Job Alert</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233b5bdb'/%3E%3Cpath d='M9 21a9 9 0 0 1 14 0M12.5 17.5a5 5 0 0 1 7 0' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='22' r='2' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="stile.css?v=9b134f1792">
+<script src="dati.js?v=7e235c30dd"></script>
+<script src="app.js?v=6e43abbf8b"></script>
+</head>
+<body data-stato="avvio">
+
+<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-logo" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M9 21a9 9 0 0 1 14 0M12.5 17.5a5 5 0 0 1 7 0" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="16" cy="22" r="2" fill="#fff"/></symbol>
+  <symbol id="i-luogo" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+  <symbol id="i-calendario" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-stipendio" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.8"/><path d="M6 9.5v5M18 9.5v5"/></symbol>
+  <symbol id="i-esperienza" viewBox="0 0 24 24"><rect x="3" y="7.5" width="18" height="12.5" rx="2.5"/><path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5M3 13h18"/></symbol>
+  <symbol id="i-lingua" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z"/></symbol>
+  <symbol id="i-salva" viewBox="0 0 24 24"><path d="M7 3.5h10a1.5 1.5 0 0 1 1.5 1.5V21l-6.5-4.3L5.5 21V5A1.5 1.5 0 0 1 7 3.5z"/></symbol>
+  <symbol id="i-candidata" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.4l2.8 2.8L16 9.6"/></symbol>
+  <symbol id="i-scarta" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-esterno" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v4.5A1.5 1.5 0 0 1 16.5 20h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/></symbol>
+  <symbol id="i-cerca" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></symbol>
+  <symbol id="i-filtri" viewBox="0 0 24 24"><path d="M4 6.5h16M7 12h10M10 17.5h4"/></symbol>
+  <symbol id="i-tema" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-lucchetto" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.3v.4"/></symbol>
+  <symbol id="i-avviso" viewBox="0 0 24 24"><path d="M12 4.5l8.5 15h-17zM12 10.5v4M12 17v.4"/></symbol>
+  <symbol id="i-scudo" viewBox="0 0 24 24"><path d="M12 3.5l7.5 2.8v5.5c0 4.3-3.1 7.7-7.5 8.7-4.4-1-7.5-4.4-7.5-8.7V6.3z"/><path d="M9 12l2.2 2.2L15 10.3"/></symbol>
+  <symbol id="i-piu" viewBox="0 0 24 24"><path d="M5.5 12.5l4.2 4.2L18.5 7.5"/></symbol>
+  <symbol id="i-meno" viewBox="0 0 24 24"><path d="M6.5 12h11"/></symbol>
+  <symbol id="i-esporta" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/></symbol>
+  <symbol id="i-importa" viewBox="0 0 24 24"><path d="M12 20V9M7.5 13.5L12 9l4.5 4.5M5 4h14"/></symbol>
+  <symbol id="i-freccia" viewBox="0 0 24 24"><path d="M6.5 9.5L12 15l5.5-5.5"/></symbol>
+  <symbol id="i-claude" viewBox="0 0 24 24"><path d="M12 3.5l2 6.5 6.5 2-6.5 2-2 6.5-2-6.5-6.5-2 6.5-2z"/></symbol>
+  <symbol id="i-vuoto" viewBox="0 0 24 24"><path d="M4 13.5l2.5-7.5h11l2.5 7.5v5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM4 13.5h4.5l1 2.5h5l1-2.5H20"/></symbol>
+</svg>
+
+<header class="testata">
+  <div class="contenitore testata-riga">
+    <div class="marchio">
+      <svg class="marchio-logo" aria-hidden="true"><use href="#i-logo"/></svg>
+      <span class="marchio-nome">Job Alert</span>
+    </div>
+    <p class="testata-giro" id="giro" hidden>
+      <span class="punto" id="giro-punto"></span>
+      <span>Ultimo giro: <time id="giro-quando"></time></span>
+      <span class="tenue" id="giro-eta"></span>
+    </p>
+    <div class="testata-azioni">
+      <div class="profili" id="profili" role="group" aria-label="Profilo" hidden></div>
+      <button type="button" class="bottone-icona" id="tema" aria-label="Passa dal tema chiaro al tema scuro" title="Tema chiaro o scuro">
+        <svg class="icona" aria-hidden="true"><use href="#i-tema"/></svg>
+      </button>
+      <button type="button" class="bottone-icona" id="chiudi" aria-label="Chiudi e chiedi di nuovo la password" title="Chiudi e chiedi di nuovo la password" hidden>
+        <svg class="icona" aria-hidden="true"><use href="#i-lucchetto"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="contenitore" id="principale">
+
+  <noscript><p class="riquadro">Questa pagina ha bisogno di JavaScript per mostrare le posizioni.</p></noscript>
+
+  <section class="accesso" id="vista-accesso" hidden>
+    <form class="accesso-scheda" id="modulo-accesso" autocomplete="on">
+      <span class="accesso-icona"><svg class="icona" aria-hidden="true"><use href="#i-lucchetto"/></svg></span>
+      <h1>Area riservata</h1>
+      <p class="tenue">I dati di questo sito sono cifrati. Scrivi la password per aprirli. La password resta nel tuo browser: non viene inviata a nessuno.</p>
+      <input class="solo-lettori" type="text" name="username" autocomplete="username" value="sito" readonly tabindex="-1" aria-hidden="true">
+      <label class="campo-etichetta" for="password">Password</label>
+      <input class="campo" id="password" name="password" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required>
+      <label class="spunta"><input type="checkbox" id="ricorda"><span>Ricorda su questo dispositivo</span></label>
+      <p class="errore" id="accesso-errore" role="alert" hidden></p>
+      <button type="submit" class="bottone primario largo" id="apri">Apri</button>
+      <p class="piccolo tenue">Con «Ricorda» questo browser tiene la chiave e non chiede più la password. Usalo solo su un dispositivo tuo.</p>
+    </form>
+  </section>
+
+  <section class="vuoto" id="vista-avviso" hidden>
+    <svg class="vuoto-icona" aria-hidden="true"><use href="#i-avviso"/></svg>
+    <h1 id="avviso-titolo"></h1>
+    <p class="tenue" id="avviso-testo"></p>
+  </section>
+
+  <div id="vista-sito" hidden>
+
+    <section class="numeri" aria-label="Riepilogo">
+      <button type="button" class="numero" data-vista="da_vedere" id="n-da-vedere">
+        <span class="numero-valore" data-numero="da_vedere">0</span>
+        <span class="numero-nome">Da vedere</span>
+        <span class="numero-nota">posizioni aperte, ancora da valutare</span>
+      </button>
+      <button type="button" class="numero" data-vista="recenti" id="n-recenti">
+        <span class="numero-valore" data-numero="recenti">0</span>
+        <span class="numero-nome">Uscite negli ultimi 7 giorni</span>
+        <span class="numero-nota">tra quelle da vedere</span>
+      </button>
+      <button type="button" class="numero" data-vista="salvate" id="n-salvate">
+        <span class="numero-valore" data-numero="salvate">0</span>
+        <span class="numero-nome">Salvate</span>
+        <span class="numero-nota">messe da parte da te</span>
+      </button>
+      <button type="button" class="numero" data-vista="candidate" id="n-candidate">
+        <span class="numero-valore" data-numero="candidate">0</span>
+        <span class="numero-nome">Candidature</span>
+        <span class="numero-nota">segnate come inviate</span>
+      </button>
+    </section>
+
+    <section class="nota-dispositivo" aria-label="Dove restano le tue scelte">
+      <svg class="icona" aria-hidden="true"><use href="#i-info"/></svg>
+      <p><strong>Salvate, candidature e scartate restano in questo browser, su questo dispositivo.</strong> Non passano da un dispositivo all'altro: per portarle altrove usa Esporta qui e Importa là.</p>
+      <div class="nota-azioni">
+        <button type="button" class="bottone" id="esporta"><svg class="icona" aria-hidden="true"><use href="#i-esporta"/></svg><span>Esporta</span></button>
+        <button type="button" class="bottone" id="importa"><svg class="icona" aria-hidden="true"><use href="#i-importa"/></svg><span>Importa</span></button>
+        <input type="file" id="importa-file" accept="application/json,.json" hidden>
+      </div>
+    </section>
+
+    <section class="vuoto" id="senza-giro" hidden>
+      <svg class="vuoto-icona" aria-hidden="true"><use href="#i-vuoto"/></svg>
+      <h1 id="senza-giro-titolo">Nessun giro ancora</h1>
+      <p class="tenue">Per questo profilo il motore non ha ancora fatto un giro. Dopo il primo giro le posizioni compaiono qui.</p>
+    </section>
+
+    <div class="corpo" id="corpo">
+
+      <aside class="filtri" id="filtri" aria-label="Filtri">
+        <div class="filtri-testa">
+          <label class="cerca" for="cerca">
+            <svg class="icona" aria-hidden="true"><use href="#i-cerca"/></svg>
+            <input id="cerca" type="search" placeholder="Cerca per parola" autocomplete="off" spellcheck="false" aria-label="Cerca per parola">
+          </label>
+          <button type="button" class="bottone solo-stretto" id="apri-filtri" aria-expanded="false" aria-controls="filtri-corpo">
+            <svg class="icona" aria-hidden="true"><use href="#i-filtri"/></svg><span>Filtri</span><span class="conta" id="filtri-attivi" hidden></span>
+          </button>
+        </div>
+        <div class="filtri-corpo" id="filtri-corpo">
+          <fieldset class="gruppo-filtri">
+            <legend>Paese</legend>
+            <div class="scelte" id="f-paese" role="group" aria-label="Paese"></div>
+          </fieldset>
+          <div class="gruppo-filtri">
+            <label class="filtro-nome" for="f-categoria">Categoria del datore</label>
+            <div class="tendina"><select id="f-categoria"></select><svg class="icona" aria-hidden="true"><use href="#i-freccia"/></svg></div>
+          </div>
+          <div class="gruppo-filtri">
+            <label class="interruttore"><input type="checkbox" id="f-nuove"><span class="levetta" aria-hidden="true"></span><span>Solo nuove <small>uscite da 7 giorni o meno</small></span></label>
+            <label class="interruttore"><input type="checkbox" id="f-lette"><span class="levetta" aria-hidden="true"></span><span>Solo lette da Claude <small>con voto di compatibilità</small></span></label>
+          </div>
+          <div class="gruppo-filtri">
+            <label class="filtro-nome" for="f-ordine">Ordina per</label>
+            <div class="tendina"><select id="f-ordine">
+              <option value="priorita">Priorità</option>
+              <option value="recenti">Più recenti</option>
+              <option value="compatibilita">Compatibilità con il CV</option>
+            </select><svg class="icona" aria-hidden="true"><use href="#i-freccia"/></svg></div>
+          </div>
+          <button type="button" class="bottone-testo" id="azzera">Azzera i filtri</button>
+        </div>
+      </aside>
+
+      <section class="elenco" aria-label="Posizioni">
+        <div class="gruppi" id="gruppi" role="tablist" aria-label="Gruppo"></div>
+        <p class="elenco-riga" id="elenco-riga" aria-live="polite"></p>
+        <div class="schede" id="schede"></div>
+        <div class="altre" id="altre" hidden><button type="button" class="bottone" id="altre-bottone"></button></div>
+        <div class="vuoto" id="elenco-vuoto" hidden>
+          <svg class="vuoto-icona" aria-hidden="true"><use href="#i-vuoto"/></svg>
+          <h2 id="elenco-vuoto-titolo"></h2>
+          <p class="tenue" id="elenco-vuoto-testo"></p>
+          <button type="button" class="bottone" id="elenco-vuoto-azzera" hidden>Azzera i filtri</button>
+        </div>
+        <section class="nascoste" id="nascoste" hidden>
+          <p class="nascoste-riga" id="nascoste-riga"></p>
+          <div class="nascoste-elenco" id="nascoste-elenco" hidden></div>
+        </section>
+      </section>
+
+    </div>
+  </div>
+</main>
+
+<footer class="piede">
+  <div class="contenitore">
+    <p id="piede-giro" class="piccolo tenue"></p>
+    <p class="piccolo tenue">Priorità da 0 a 100. Per le posizioni lette da Claude: recenza fino a 30 punti, più il 70% del voto di compatibilità con il CV. Per le altre: una stima dalle regole, senza AI. I giorni sono contati alla data dell'ultimo giro.</p>
+  </div>
+</footer>
+
+<div class="avviso-breve" id="avviso-breve" role="status" aria-live="polite" hidden>
+  <span id="avviso-breve-testo"></span>
+  <button type="button" class="bottone-testo" id="avviso-breve-annulla" hidden>Annulla</button>
+</div>
+
+</body>
+</html>
