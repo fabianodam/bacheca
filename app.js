@@ -1027,6 +1027,10 @@
     // il motore toglie punti quando l'annuncio pubblica solo un minimo, e quel minimo è sotto la sua soglia
     var tolti = typeof pezzi.ral === 'number' && pezzi.ral < 0 ?
       ' Tolti ' + (-pezzi.ral) + ' punti: la RAL pubblicata parte sotto la soglia.' : '';
+    // e quando il datore non è tra quelli da mettere sopra (la lista "prima" del profilo)
+    if (typeof pezzi.fuori_prima === 'number' && pezzi.fuori_prima < 0) {
+      tolti += ' Tolti ' + (-pezzi.fuori_prima) + ' punti: il datore non è tra le aziende scelte.';
+    }
     if (typeof pezzi.claude === 'number') {
       return 'Priorità ' + c.priorita + ' su 100: recenza ' + (pezzi.recenza || 0) + ' più il 70% del voto (' + pezzi.claude + ').' + tolti;
     }
